@@ -414,11 +414,51 @@ def decor():
     mp=t.nodes.new('ShaderNodeMapping');mp.inputs['Scale'].default_value=(1.3,1.3,6);n=t.nodes.new('ShaderNodeTexNoise');n.inputs['Scale'].default_value=2.6;n.inputs['Detail'].default_value=8;n.inputs['Distortion'].default_value=.5;t.links.new(c.outputs['Generated'],mp.inputs[0]);t.links.new(mp.outputs[0],n.inputs[0]);r2=t.nodes.new('ShaderNodeValToRGB');r2.color_ramp.elements[0].position=.54;r2.color_ramp.elements[1].position=.60;t.links.new(n.outputs[0],r2.inputs[0]);m=t.nodes.new('ShaderNodeMix');m.data_type='RGBA';t.links.new(r2.outputs[0],m.inputs[0]);t.links.new(r.outputs[0],m.inputs[6]);m.inputs[7].default_value=lin((236,232,242));t.links.new(m.outputs[2],bg.inputs[0]);bg.inputs[1].default_value=1.0
     l=D.lights.new('Soleil','SUN');l.energy=3.4;l.angle=.01;l.color=(1,.97,.92);o=D.objects.new('Soleil',l);sc.collection.objects.link(o);o.rotation_euler=V((-.50,-.62,.75)).to_track_quat('Z','Y').to_euler()
     sc.render.engine='CYCLES';c=sc.cycles;c.use_denoising=True;c.max_bounces=2;c.transparent_max_bounces=16;sc.view_settings.view_transform='Standard';sc.render.fps=FPS;sc.frame_start=1;sc.frame_end=250
+# ================= VERSION ROBLOX
+def roblox(out):
+    """Chaque pièce dans son repère local + données d'animation : le script Luau assemble."""
+    import json
+    from mathutils import Matrix
+    C=Matrix(((1,0,0),(0,0,1),(0,-1,0)));noms=list(NODES);cl={n:[] for n in noms};ref={}
+    fr=list(range(1,250,3))+[250];ob=[o for o in D.objects if o.type=='MESH'];pi=[];bas=9
+    for f in fr:
+        sc.frame_set(f)
+        for n in noms:
+            l,q,s=NODES[n].matrix_world.decompose();q=(C@q.to_matrix()@C.transposed()).to_quaternion();l=C@l
+            if cl[n] and q.dot(V4(cl[n][-1][4:8]))<0:q=-q
+            cl[n].append([f,*l,q.x,q.y,q.z,q.w,s.x,s.z,s.y])
+        if f in(1,91,130,250):
+            ref[f]={o.name:[list(C@(o.matrix_world@v.co)) for v in list(o.data.vertices)[::37]] for o in ob}
+        if f==1:bas=min((o.matrix_world@v.co).z for o in ob for v in o.data.vertices)
+    def reduire(k):   # retire les clés que l'interpolation redonne
+        r=[k[0]];i=0
+        while i<len(k)-1:
+            j=i+1
+            while j+1<len(k) and all(max(abs(k[i][c]+(k[j+1][c]-k[i][c])*(k[m][0]-k[i][0])/(k[j+1][0]-k[i][0])-k[m][c]) for c in range(1,11))<.004 for m in range(i+1,j+1)):j+=1
+            r.append(k[j]);i=j
+        return r[:1] if len(r)==2 and max(abs(a-b) for a,b in zip(r[0][1:],r[1][1:]))<.001 else r
+    nb=lambda x:('%.3f'%x).rstrip('0').rstrip('.').replace('-0.','-.') if abs(x)>=.0005 else '0'
+    L=['D.fin = 250','D.bas = '+nb(bas),'D.noeuds = {']+[n+'={'+','.join('{'+','.join(map(nb,a)) +'}' for a in reduire(cl[n]))+'},' for n in noms]+['}','D.pieces = {'];loc={}
+    for o in ob:
+        P=[C@v.co for v in o.data.vertices];a=[min(p[i] for p in P) for i in range(3)];b=[max(p[i] for p in P) for i in range(3)]
+        n,g=o.parent.name,'Lumiere' if o.name.endswith('_Lumiere') else o.name.rsplit('_',1)[1]
+        L.append('%s={n="%s",g="%s",c=V(%s),t=V(%s)},'%(o.name,n,g,','.join(nb((x+y)/2) for x,y in zip(a,b)),','.join(nb(y-x) for x,y in zip(a,b))))
+        loc[o.name]=[list(p) for p in P[::37]]
+    L.append('}');t=open(out+'/RobotRoblox.modele.luau').read();open(out+'/RobotRoblox.commande.luau','w').write(t.replace('--@@DONNEES@@','\n'.join(L)))
+    for o in ob:o.parent=None;o.matrix_world=Matrix();o.animation_data_clear();o.data.name=o.name
+    bpy.context.view_layer.update();bpy.ops.object.select_all(action='DESELECT')
+    for o in ob:o.select_set(True)
+    bpy.ops.export_scene.fbx(filepath=out+'/robot_roblox.fbx',use_selection=True,object_types={'MESH'},bake_anim=False,add_leaf_bones=False,path_mode='COPY',embed_textures=True,axis_forward='-Z',axis_up='Y',bake_space_transform=True)
+    if len(sys.argv)>3:json.dump(dict(loc=loc,ref=ref),open(sys.argv[3],'w'))
+def V4(k):
+    from mathutils import Quaternion
+    return Quaternion((k[3],k[0],k[1],k[2]))
 if __name__=='__main__':
-    mode,out=sys.argv[1:3];build(mode!='export')
-    if mode=='export':bpy.context.view_layer.update();cuire(out)
+    mode,out=sys.argv[1:3];build(mode not in('export','roblox'))
+    if mode in('export','roblox'):bpy.context.view_layer.update();cuire(out)
     anim()
-    if mode=='export':
+    if mode=='roblox':roblox(out)
+    elif mode=='export':
         sc.render.fps=FPS;sc.frame_start=1;sc.frame_end=250
         for f,nm in((1,'repos'),(250,'canon')):
             sc.frame_set(f);bpy.ops.export_scene.fbx(filepath=out+'/robot_'+nm+'.fbx',object_types={'EMPTY','MESH'},bake_anim=False,use_mesh_modifiers=True,add_leaf_bones=False,path_mode='COPY',embed_textures=True)
