@@ -477,7 +477,9 @@ def roblox(out):
         n,g=o.parent.name,'Lumiere' if o.name.endswith('_Lumiere') else o.name.rsplit('_',1)[1]
         L.append('%s={n="%s",g="%s",c=V(%s),t=V(%s)},'%(o.name,n,g,','.join(nb((x+y)/2) for x,y in zip(a,b)),','.join(nb(y-x) for x,y in zip(a,b))))
         loc[o.name]=[list(p) for p in P[::37]]
-    L.append('}');t=open(out+'/RobotRoblox.modele.luau').read();open(out+'/RobotRoblox.commande.luau','w').write(t.replace('--@@DONNEES@@','\n'.join(L)))
+    L.append('}')
+    for nm in('RobotRoblox','RobotInfinity'):
+        t=open(out+'/'+nm+'.modele.luau').read();open(out+'/'+nm+'.commande.luau','w').write(t.replace('--@@DONNEES@@','\n'.join(L)))
     for o in ob:o.parent=None;o.matrix_world=Matrix();o.animation_data_clear();o.data.name=o.name
     bpy.context.view_layer.update();bpy.ops.object.select_all(action='DESELECT')
     for o in ob:o.select_set(True)
