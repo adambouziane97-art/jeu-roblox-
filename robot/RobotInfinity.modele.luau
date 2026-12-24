@@ -1,7 +1,9 @@
 --[[ ROBOT DRAGON, RARETÉ INFINITY : installe le robot comme créature à obtenir dans les œufs
-  1. Importer 3D > robot_roblox.fbx (sans fusionner les pièces). Inutile si le dernier RobotDragon est déjà dans la map.
-  2. Affichage > Barre de commandes : colle TOUT ce fichier, puis Entrée. Ctrl+Z annule.
-  Relancer le script met à jour les réglages ci-dessous sans rien créer en double. ]]
+  1. File > Import > robot_roblox.fbx (sans fusionner les pièces). Inutile si le dernier RobotDragon est déjà dans la map.
+  2. Glisse InstallerRobot.rbxm dans la vue 3D, puis lance cette ligne dans la barre de commandes (bouton Run) :
+       require(workspace.InstallerRobot:Clone())()
+  Ctrl+Z annule. Relancer met à jour les réglages ci-dessous sans rien créer en double.
+  (Ce fichier peut aussi être lancé tel quel : RobloxStudioBeta.exe --task RunScript --runScriptFile ...) ]]
 local NOM = "Robot Dragon"
 local CHANCE_OEUF_NORMAL = 0.01 -- en %, prise sur la rareté la plus fréquente de l'œuf
 local CHANCE_OEUF_GALAXIE = 0.5 -- en %
@@ -131,6 +133,25 @@ local Historique = game:GetService("ChangeHistoryService")
 local ServerStorage = game:GetService("ServerStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 local StarterPlayer = game:GetService("StarterPlayer")
+local Editeur = game:GetService("ScriptEditorService")
+
+-- un script ouvert dans un onglet peut être plus récent que .Source, et remettrait l'ancien texte
+local function lire(s)
+	local ok, texte = pcall(function() return Editeur:GetEditorSource(s) end)
+	return if ok and type(texte) == "string" and texte ~= "" then texte else s.Source
+end
+local function fermerOnglet(s)
+	pcall(function()
+		local doc = Editeur:FindScriptDocument(s)
+		if doc then doc:CloseAsync() end
+	end)
+end
+local function ecrire(s, texte)
+	s.Source = texte
+	if s.Source ~= texte then
+		Editeur:UpdateSourceAsync(s, function() return texte end)
+	end
+end
 
 local function trouverScript(racine, nom)
 	for _, o in racine:GetDescendants() do
@@ -151,6 +172,22 @@ local config = trouverScript(game:GetService("ReplicatedStorage"), "BrainrotConf
 assert(config, "Le module BrainrotConfig est introuvable.")
 local baseServer = trouverScript(ServerScriptService, "BaseServer")
 assert(baseServer, "Le script BaseServer est introuvable.")
+
+-- charge une version d'essai de BrainrotConfig sans toucher à l'original
+local function essayer(texte)
+	local m = config:Clone()
+	m.Source = texte
+	local ok, r = pcall(require, m)
+	if not ok then -- le module a peut-être besoin de ses voisins
+		m = config:Clone()
+		m.Source = texte
+		m.Parent = config.Parent
+		ok, r = pcall(require, m)
+		m.Parent = nil
+	end
+	assert(ok, "BrainrotConfig ne se charge pas : " .. tostring(r))
+	return r
+end
 
 local mod = Instance.new("ModuleScript")
 mod.Name = "Donnees"
@@ -184,11 +221,25 @@ for _, o in workspace:GetDescendants() do -- un import tout neuf passe avant le 
 end
 source = source or ancien
 if not source then
-	error("Robot introuvable : importe d'abord le dernier robot_roblox.fbx avec Importer 3D, sans fusionner les pièces.")
+	error("Robot introuvable : importe d'abord robot_roblox.fbx (menu File > Import), sans fusionner les pièces, puis relance.", 0)
+end
+-- contrôle de l'import : chaque pièce doit avoir gardé ses proportions
+local deformees = 0
+if aImporte then
+	for nom, p in D.pieces do
+		local t, petit, grand = source:FindFirstChild(nom, true).Size, math.huge, 0
+		for _, axe in { "X", "Y", "Z" } do
+			if p.t[axe] > 0.05 then
+				local k = t[axe] / p.t[axe]
+				petit, grand = math.min(petit, k), math.max(grand, k)
+			end
+		end
+		if grand > petit * 1.05 then deformees += 1 end
+	end
 end
 
 -- ===== textes modifiés, préparés à l'avance
-local src = config.Source
+local src = lire(config)
 local debut = string.find(src, "-- === ROBOT INFINITY (ajout automatique) ===", 1, true)
 if debut then
 	local _, fin = string.find(src, "-- === FIN ROBOT INFINITY ===\n", debut, true)
@@ -196,10 +247,8 @@ if debut then
 	src = string.sub(src, 1, debut - 1) .. string.sub(src, fin + 1)
 end
 -- la rareté Infinity existe peut-être déjà dans le jeu : on la réutilise
-local temp = Instance.new("ModuleScript")
-temp.Source = src
 local ID = "Infinity"
-for _, r in require(temp).Rarities do
+for _, r in essayer(src).Rarities do
 	if string.find(string.lower(r.Id .. " " .. r.Name), "infini", 1, true) then ID = r.Id end
 end
 local pos
@@ -210,12 +259,10 @@ for cle, v in { ["@ID"] = ID, ["@NOM"] = NOM, ["@CHANCE"] = CHANCE_OEUF_NORMAL, 
 	ajout = string.gsub(ajout, cle, tostring(v))
 end
 local configSource = string.sub(src, 1, pos - 1) .. ajout .. string.sub(src, pos)
-temp = Instance.new("ModuleScript")
-temp.Source = configSource
-require(temp) -- erreur ici = rien n'est modifié
+essayer(configSource) -- erreur ici = rien n'est modifié
 
 local LIGNE = "\t" .. ID .. " = %d, -- Robot Infinity"
-local baseSource = string.gsub(baseServer.Source, "\n\t" .. ID .. " = %d+, %-%- Robot Infinity", "")
+local baseSource = string.gsub(lire(baseServer), "\n\t" .. ID .. " = %d+, %-%- Robot Infinity", "")
 if not string.find(baseSource, "%f[%w]" .. ID .. " = %d") then
 	baseSource = remplacer(baseSource, "local INCOME = {", "local INCOME = {\n" .. string.format(LIGNE, ARGENT_PAR_SECONDE))
 	assert(baseSource, "BaseServer : la table INCOME est introuvable.")
@@ -229,11 +276,14 @@ for _, e in {
 	{ StarterPlayer, "BrainrotClient", "elseif rarityIndex == 6 then", "elseif rarityIndex >= 6 then" },
 } do
 	local s = trouverScript(e[1], e[2])
-	local neuf = s and remplacer(effets[s] or s.Source, e[3], e[4])
+	local neuf = s and remplacer(effets[s] or lire(s), e[3], e[4])
 	if neuf then effets[s] = neuf end
 end
 
 -- ===== installation
+fermerOnglet(config)
+fermerOnglet(baseServer)
+for s in effets do fermerOnglet(s) end
 local enreg = Historique:TryBeginRecording("Robot Infinity")
 local ok, err = pcall(function()
 	-- taille : un peu plus grand que les autres créatures
@@ -309,18 +359,23 @@ local ok, err = pcall(function()
 		source.Parent = nil -- coquille vide de l'import
 	end
 
-	config.Source = configSource
-	baseServer.Source = baseSource
-	local n = 0
-	for script_, texte in effets do
-		script_.Source = texte
-		n += 1
+	ecrire(config, configSource)
+	ecrire(baseServer, baseSource)
+	for s_, texte in effets do ecrire(s_, texte) end
+
+	local installeur = workspace:FindFirstChild("InstallerRobot", true)
+	if installeur then installeur.Parent = nil end
+	game:GetService("Selection"):Set({ modele }) -- montre le robot dans l'Explorateur
+
+	print(string.format("✅ %s installé dans ServerStorage > BrainrotPack > Robot : rareté Infinity, %.1f studs de haut, +%d $/s en base.", NOM, 9.2 * T, ARGENT_PAR_SECONDE))
+	if deformees > 0 then
+		warn(string.format("⚠ %d pièces sur 78 n'ont pas les bonnes proportions : le robot risque d'être déformé.", deformees))
 	end
-	print(string.format("%s installé : rareté Infinity, %.1f studs de haut, +%d $/s en base.", NOM, 9.2 * T, ARGENT_PAR_SECONDE))
+	print("Teste avec Play, puis enregistre le jeu (Ctrl+S). Ctrl+Z annule tout.")
 end)
 if enreg then
 	Historique:FinishRecording(enreg, if ok then Enum.FinishRecordingOperation.Commit else Enum.FinishRecordingOperation.Cancel)
 end
 if not ok then
-	error(err)
+	error(err, 0)
 end
