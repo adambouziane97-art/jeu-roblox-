@@ -138,6 +138,11 @@ local function animer(p, dt)
 		if d.Magnitude > 0.05 then p.dir = d.Unit else p.dir = loc / brut end
 	end
 
+	if p.modele:GetAttribute("KatanaAction") then -- le katana pose le personnage : on s'efface tout de suite
+		p.poids, p.vitAvant, p.repos = 0, vit, 1
+		return
+	end
+
 	-- quand prendre la main sur l'animation d'origine
 	local enAir = AU_SOL_NON[etat] == true
 	p.repos = if brut > 0.6 or enAir then 0 else p.repos + dt
@@ -229,7 +234,8 @@ local function animer(p, dt)
 	local buste = CFrame.Angles(0, tourneBuste, 0) * CFrame.Angles(-rad(penche), 0, rad(p.pencheZ))
 	local bassin = buste * CFrame.Angles(0, rad(torsion), 0)
 	local recul = sin(rad(penche)) * p.e * 0.45 -- garde les hanches sous le corps quand il se penche
-	local tenu = p.modele:FindFirstChildOfClass("Tool") ~= nil
+	local outil = p.modele:FindFirstChildOfClass("Tool")
+	local tenu = outil ~= nil and outil.RequiresHandle
 	p.brasDroit = vers(p.brasDroit, tenu and 0 or 1, 12, dt)
 
 	local plie = bassin.Rotation:Inverse()
